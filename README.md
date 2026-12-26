@@ -1,14 +1,14 @@
-# muse-avatar-chat-space（α版）
+# muse-avatar-chat-space
 
-全身立ち絵 1 枚から、**Muse** 上で動く音声会話・表情変化・Live2D風アニメーション対応のチャットスペースを構築するための **Agent Skill (`SKILL.md`)** と **補助スクリプト集** です。
+全身立ち絵 1 枚から、**Muse** 上で動く音声会話・表情変化・Live2D 風アニメーション対応のチャットスペースを構築するための **Agent Skill (`SKILL.md`)** と **補助スクリプト集** です。
 
 > [!NOTE]
-> α版なので、細かな動作やUIは詰めきれていません（1枚の立ち絵では閉じ目や閉じ口（or開き口）が不足するので、その箇所は「生成タスクで構わないので元の立ち絵をよく観察して補ってほしい」と指示を出してもらえればいい感じになります）。
-> その他の箇所も追加で指示を出しつつ自分好みにカスタムしていってください！
+> Android・iPhone（iOS）両方のスマートフォン縦画面および PC ブラウザに対応しています。
+> 1 枚の立ち絵に不足しがちな「閉じ目」「閉じ口（または開き口）」も、スキル内の手順で元絵を観察した生成補完＋比較プレビュー確認まで自動案内します。
 
 ## デモ（動作例）
 
-全身立ち絵 1 枚から構築した会話アバタースペースのかわいい動作イメージ。
+全身立ち絵 1 枚から構築した会話アバタースペース（例：`mochi`）の動作イメージです。
 
 <p align="center">
   <img width="260" alt="mochi-1" src="https://github.com/user-attachments/assets/935c8a1e-ea40-420e-bf1c-c31dc3ea7aa3" />
@@ -18,17 +18,20 @@
 
 ## できること
 
-1. **TTS 環境の事前確認・導入支援（Phase 0）**
+1. **環境調査・背景設定・TTS 5 候補オーディション・常駐化（Phase 0）**
    - すでに Muse 環境に TTS がある場合は既存環境をそのまま再利用（再インストール・モデル破壊を防止）。
-   - 未導入の場合は **Irodori-TTS** または **Chibi-TTS** 等の導入を案内し、音声生成が確認できてからスペース構築へ進みます。
+   - 未導入の場合は **Irodori-TTS** または **Chibi-TTS** 等の導入を案内します。
+   - 新規ボイス作成時は、特徴の異なる **5 候補を一括生成して聴き比べ**、気に入った声を選んで確定できます。
+   - 音声サーバーの接続切れを防ぐため、`systemd` 常駐＋5 分ヘルスチェック復旧（またはサーバー側自動起動ラッパー）まで完了してから次へ進みます。
+   - 背景画像は **ユーザーアップロード / 立ち絵に合わせた自動生成 / 単色・グラデーション** から選択可能です。
 2. **まずは静止立ち絵で動くチャットスペースを構築（Phase 1）**
-   - Android スマホ縦画面最優先の没入型レイアウト（キーボード展開時の崩れ防止）。
-   - テキスト入力＋Web Speech API ハンズフリー通話モード＋自動読み上げ（Android Autoplay 対策・連打重なり防止）。
+   - **Android・iPhone 両対応**の縦画面没入型レイアウト（キャラの上半身を大きく見せるクローズアップ構図をデフォルト採用。設定で全身表示へ切替可能）。
+   - テキスト入力＋Web Speech API ハンズフリー通話モード＋自動読み上げ（iOS/Android Autoplay 対策・連打重なり防止・TTS 3 段階自動復旧フォールバック）。
    - 後から Live2D 風描画へ差し替えやすいモジュール分離設計。
-3. **希望に応じてレイヤー分割 → Live2D 風アバターへ移行（Phase 2〜3）**
-   - **API 方式（Nano Banana 3 等）** または **See-through 方式** を選択可能。
-   - See-through 方式では「Muse VM 上で実行（GPU/メモリ条件を満たす場合）」または「ローカル PC / オンラインデモで実行して PSD・PNG をアップロードし、左右分割や `rig.json` 生成を Muse VM 上のスクリプトで自動実行」を選択できます。
-   - WebGL2 描画、Web Audio API 周波数帯域リップシンク（110ms `DelayNode` 同期）、全 10 表情の文脈・タイムライン遷移、タップ／なでなで／小物着脱リアクションまで対応します。
+3. **希望に応じてレイヤー分割・不足パーツ補完 → Live2D 風アバターへ移行（Phase 2〜3）**
+   - **API 方式（Nano Banana 3 等）** または **See-through 方式**（Muse VM 実行 / ローカル PC・オンラインデモ実行＋VM 上スクリプト後処理）を選択可能。
+   - 1 枚の立ち絵で不足する **閉じ目・閉じ口（または開き口）** は、元絵をよく観察した画像生成タスクで補完し、閉じ目は下瞼の高さに合わせて「開いた顔 vs 閉じた顔」の比較プレビュー確認後に組み込みます。
+   - WebGL2 描画、Web Audio API 周波数帯域リップシンク（110ms `DelayNode` 同期）、全 10 表情の文脈・タイムライン遷移、タップ／なでなで（音声・吹き出し・リップシンク連動）／小物着脱リアクションまで対応します。
 
 ## ディレクトリ構成
 
@@ -37,11 +40,12 @@ muse-avatar-chat-space/
 ├── README.md                                 # このファイル
 ├── SKILL.md                                  # Muse 用 Agent Skill 本体（Phase 0〜3 の進行手順）
 ├── requirements.txt                          # スクリプト用 Python 依存パッケージ
+├── LICENSE                                   # CC BY-NC 4.0
 ├── .gitignore
 ├── references/
-│   ├── tts-setup-guide.md                    # Irodori-TTS / Chibi-TTS 導入・常駐化・永続キャッシュ指針
-│   ├── space-architecture.md                 # フルスタック構成・単一再生マネージャー・通話モード・Android UI 仕様
-│   ├── layer-decomposition-guide.md          # NB3 API / See-through (VM・ローカル) / GUI 抽出プロンプト集
+│   ├── tts-setup-guide.md                    # Irodori / Chibi-TTS 導入・5 候補オーディション・常駐化＆自動復旧指針
+│   ├── space-architecture.md                 # Android/iOS 対応 UI・上半身フレーミング・単一再生マネージャー・通話モード
+│   ├── layer-decomposition-guide.md          # NB3 API / See-through / 不足パーツ生成補完（下瞼合わせ）ガイド
 │   └── webgl2-rigging-and-expressions.md     # rig.json 仕様・定番崩れ修正・10 表情・リップシンク・物理・タッチ仕様
 └── scripts/
     ├── extract_psd.py                        # See-through 等の PSD から同サイズ透過 PNG を一括書き出し
@@ -53,14 +57,15 @@ muse-avatar-chat-space/
 ## 使い方（Muse への導入）
 
 1. キャラクターの**全身立ち絵**（背景透過 PNG 推奨。白背景でも可）を用意します。
-2. Muse に立ち絵を添付し、このリポジトリのURLとともに次のように依頼します。
+2. Muse に立ち絵を添付し、このリポジトリの URL とともに次のように依頼します。
    > muse-avatar-chat-space (https://github.com/toko-okot/muse-avatar-chat-space.git) のスキルを使って、この立ち絵の会話アバタースペースを作って。キャラクター名は「〇〇」、口調は「〜」でお願い。
+   *(スキルディレクトリへ直接導入する場合は `~/.agents/skills/muse-avatar-chat-space/` 等へ `git clone https://github.com/toko-okot/muse-avatar-chat-space.git` してください)*
 
 3. Muse が以下の順に確認しながら進めてくれます。
-   - **Step 1:** 既存 TTS の確認（なければ Irodori-TTS / Chibi-TTS の導入相談）
-   - **Step 2:** まずは静止立ち絵で動く会話スペースを作成・実機確認
-   - **Step 3:** Live2D 風に移行したいか確認 → 分割方式（Nano Banana 3 API / See-through）の選択
-   - **Step 4:** パーツの自動処理（`scripts/`）と WebGL2 アバター＋リップシンク＋10 表情の組み込み
+   - **Step 1:** 既存 TTS・背景画像（アップロード / 自動生成 / 単色）の確認 → 新規ボイスの場合は **5 候補から選択** ＆ 常駐化
+   - **Step 2:** まずは静止立ち絵（上半身クローズアップ構図）で動く会話スペースを作成・実機確認
+   - **Step 3:** Live2D 風に移行したいか確認 → 分割方式（Nano Banana 3 API / See-through）の選択 → 不足パーツ（閉じ目・口）を生成補完＆プレビュー確認
+   - **Step 4:** WebGL2 アバター＋リップシンク＋10 表情＋タップ／なでなで反応の組み込み
 
 ## スクリプト単体の使い方
 
@@ -135,6 +140,6 @@ python scripts/trim_parts.py \
 
 ## ライセンス
 
-- 本リポジトリ内のスキル定義・ドキュメント・Python スクリプトは **[CC BY-NC-SA 4.0](./LICENSE)**（表示 - 非営利 - 継承）で提供します。**商用利用は不可**です。
+- 本リポジトリ内のスキル定義・ドキュメント・Python スクリプトは **[CC BY-NC 4.0](./LICENSE)**（表示 - 非営利）で提供します。**商用利用は不可**です。
 - `README.md` 内のデモ GIF に写っているサンプルキャラクター画像（`mochi`）は本ライセンスの対象外です（権利は作者に帰属します）。
 - 外部ツール・リポジトリ（LangCore Live2D Studio、See-through、各 TTS 等）は、それぞれの公式ライセンスに従ってください。
