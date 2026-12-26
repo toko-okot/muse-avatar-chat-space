@@ -111,3 +111,30 @@ python scripts/trim_parts.py \
 
 - 外部ツールとして **LangCore Live2D Studio** や **See-through** を利用する場合は、必ず公式 GitHub リポジトリのみを利用してください。第三者が配布している非公式 Windows インストーラー（`LangCore-Live2D-Studio-x64.7z` / `.exe` 等）はマルウェアの疑いがあるため絶対にダウンロード・実行しないでください。
 - 外部 OSS（`Misakago/langcore-live2d-studio` の AGPL-3.0、`shitagaki-lab/see-through` 等）のライセンス条件は、公開・再配布を行う場合に各リポジトリの `LICENSE` を確認してください。
+
+## 使用技術・関連リポジトリ
+
+本スキルおよびスクリプトは、以下の技術・オープンソースプロジェクトを活用（または連携）しています。
+
+### レイヤー分割・Live2D 風描画
+- **[LangCore Live2D Studio](https://github.com/Misakago/langcore-live2d-studio)** (`AGPL-3.0-only`) — 4 パス自動分解・`rig.json` 仕様・WebGL2 2.5D アバター描画のベース
+- **[banana-live2d-player](https://github.com/banana-live2d/banana-live2d-player)** — LangCore が採用する WebGL2 / Physics3 描画・物理演算エンジン
+- **[See-through](https://github.com/shitagaki-lab/see-through)** (SIGGRAPH 2026) — 単一アニメ画像からのレイヤー分解・PSD 出力
+  - オンラインデモ: [Hugging Face Space](https://huggingface.co/spaces/24yearsold/see-through-demo) / [ModelScope Demo](https://modelscope.cn/studios/ljsabc/See-Through)
+
+### 音声合成（TTS）・音声認識・Web 技術
+- **[Irodori-TTS](https://github.com/Aratako/Irodori-TTS)**（`MIT License`）— テキスト制御 TTS 本体・モデル
+- **[irodori-cpu](https://github.com/nyosegawa/irodori-cpu)**（`Apache-2.0`）— CPU のみで高速動作する Irodori-TTS ランタイム（PDD4 等に対応）
+- **Chibi-TTS** — 導入候補としてサポート
+- **Web Audio API**（`AudioContext` / `AnalyserNode` / `DelayNode`）— 音声駆動リップシンク・遅延同期
+- **Web Speech API**（`SpeechRecognition`）— ブラウザ音声入力・ハンズフリー通話モード
+- **WebGL2** — 軽量アバター描画・ステンシルクリッピング
+
+### Python スクリプト依存ライブラリ
+- `Pillow` / `NumPy` / `OpenCV` (`opencv-python`) / `psd-tools`
+
+## ライセンス
+
+- 本リポジトリ内のスキル定義・ドキュメント・Python スクリプトは **[CC BY-NC-SA 4.0](./LICENSE)**（表示 - 非営利 - 継承）で提供します。**商用利用は不可**です。
+- `README.md` 内のデモ GIF に写っているサンプルキャラクター画像（`mochi`）は本ライセンスの対象外です（権利は作者に帰属します）。
+- 外部ツール・リポジトリ（LangCore Live2D Studio、See-through、各 TTS 等）は、それぞれの公式ライセンスに従ってください。
