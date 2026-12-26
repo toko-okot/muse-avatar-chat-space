@@ -1,4 +1,4 @@
-# muse-avatar-chat-space
+# muse-avatar-chat-space（α版）
 
 全身立ち絵 1 枚から、**Muse** 上で動く音声会話・表情変化・Live2D風アニメーション対応のチャットスペースを構築するための **Agent Skill (`SKILL.md`)** と **補助スクリプト集** です。
 
