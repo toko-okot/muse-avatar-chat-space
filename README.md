@@ -2,6 +2,16 @@
 
 全身立ち絵 1 枚から、**Muse** 上で動く音声会話・表情変化・Live2D風アニメーション対応のチャットスペースを構築するための **Agent Skill (`SKILL.md`)** と **補助スクリプト集** です。
 
+## デモ（動作例）
+
+全身立ち絵 1 枚から構築した会話アバタースペースのかわいい動作イメージ。
+
+<p align="center">
+  <img width="260" alt="mochi-1" src="https://github.com/user-attachments/assets/935c8a1e-ea40-420e-bf1c-c31dc3ea7aa3" />
+  <img width="260" alt="mochi-2" src="https://github.com/user-attachments/assets/d60cf42c-b699-42f6-8d96-5b87ef966c22" />
+  <img width="260" alt="mochi-3" src="https://github.com/user-attachments/assets/8e5fbeaf-1bde-45ae-8328-c672a1882869" />
+</p>
+
 ## できること
 
 1. **TTS 環境の事前確認・導入支援（Phase 0）**
@@ -40,7 +50,7 @@ muse-avatar-chat-space/
 
 1. このリポジトリを Muse のスキル配置ディレクトリに配置します（例：`~/.agents/skills/muse-avatar-chat-space/` または作業ディレクトリの `.agents/skills/muse-avatar-chat-space/`）。
    ```bash
-   git clone https://github.com/<your-account>/muse-avatar-chat-space.git
+   git clone https://github.com/toko-okot/muse-avatar-chat-space.git
    ```
 2. キャラクターの**全身立ち絵**（背景透過 PNG 推奨。白背景でも可）を用意します。
 3. Muse に立ち絵を添付し、次のように依頼します。
