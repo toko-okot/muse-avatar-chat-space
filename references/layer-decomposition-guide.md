@@ -1,6 +1,6 @@
-# レイヤー分割・パーツ準備ガイド（Phase 2）
+# レイヤー分割・不足パーツ生成補完ガイド（Phase 2）
 
-静止立ち絵から Live2D 風アバターへ移行する際、ユーザーに **方式 A（API）** または **方式 B（See-through）** を選んでもらう。
+静止立ち絵から Live2D 風アバターへ移行する際、ユーザーに **方式 A（API）** または **方式 B（See-through）** を選んでもらい、さらに 1 枚の立ち絵に不足する **閉じ目・閉じ口（または開き口）** を画像生成タスクで補完する。
 
 > **セキュリティ警告：**
 > LangCore Live2D Studio について、第三者が配布している `LangCore-Live2D-Studio-x64.7z` / `.exe` 等はマルウェアの疑いがあるため絶対に案内・使用しないこと。必ず公式 GitHub リポジトリ（`Misakago/langcore-live2d-studio`, `shitagaki-lab/see-through`）のみを使用する。
@@ -15,28 +15,22 @@
 - 4 パス分解スクリプト（`scripts/nb3-batch-split/batch_split.py` 等）＋ SIFT 特徴点による自動位置合わせで、`rig.json` と透過 PNG 群を生成する。
 
 ### A-2. GUI 版 Nano Banana 3 で頭部パーツのみ高品質抽出するハイブリッド方式
-API 課金を使わず（または See-through で甘い頭部だけ差し替えたい場合）、GUI 版で座標固定プロンプトを使って 1 パーツずつ抽出し、`scripts/preprocess_parts.py` で滑らかな透過 PNG へ変換する。
+API 課金を使わず（または See-through で甘い頭部だけ差し替えたい場合）、GUI 版で座標固定プロンプトを使って 1 パーツずつ抽出し、`<SKILL_DIR>/scripts/preprocess_parts.py` で滑らかな透過 PNG へ変換する。
 
 #### 共通ルール（プロンプトに含める必須文言）
 - 「添付画像のキャンバスサイズ・アスペクト比・構図・キャラクターの座標を 1 ピクセルも変更しない」
 - 「指定パーツ以外はすべて完全な純白（`#FFFFFF`）単色背景で塗りつぶす（白目・歯・明るいハイライトが抜ける場合は `#00FF00` 緑背景）」
 - 「画風・線画の太さ・線色・塗りを元画像と完全に一致させる」
 
-#### 主な抽出対象パーツ
-- **必須：** `face`（目・眉・口・鼻・前髪を消した影なしフラット肌ベース）、`eyewhite`（白目）、`irides`（瞳）、`eyelash`（上まつ毛＋必要なら下まつ毛）、`eye_close`（閉じ目線）、`eyebrow`（眉）、`mouth_close`（閉じ口）、`mouth_open`（開き口）、`hair_bangs`（中央前髪）
-- **横向き品質アップ・任意：** `hair_side`（左右の横髪。元画像＋抽出済み前髪の 2 枚を添付して「前髪以外の中髪のみ抽出」とすると重複しにくい）、`ahoge`（アホ毛）、`glasses` / `eyewear`（メガネ）
-
 #### 抽出後の透過＆リサイズ（`scripts/preprocess_parts.py`）
 ```bash
-python scripts/preprocess_parts.py \
+python <SKILL_DIR>/scripts/preprocess_parts.py \
   --input ./raw_jpgs \
   --output ./work_parts \
   --max-size 1280 \
   --white-low 200 \
   --white-high 240
 ```
-- 先に元解像度でフェザリング＋カラーデコンタミネーション透過を行い、最後に LANCZOS で 1280px へ縮小することでジャギーと白フチを抑える。
-- お絵かきソフトで開いたときに透過余白が自動トリミングされて高さ 1280px が崩れる場合は `--marker-size 4 --top-marker` で角に緑アンカーを付与し、最終書き出し前に消去する。
 
 ---
 
@@ -44,20 +38,19 @@ python scripts/preprocess_parts.py \
 
 1 枚の立ち絵から最大 23 層のインペインティング済み PSD を出力できる OSS。
 
-### ステップ 1：実行場所の選択（Muse VM vs ローカル実行）
+### ステップ 1：実行場所の選択（Muse VM vs ローカル／デモ実行）
 
 #### B-1. Muse VM で実行できるか事前確認
-Muse VM 上で以下を確認する：
 ```bash
 nvidia-smi || echo "NO_GPU"
 free -h
 df -h .
 ```
 - **実行目安：** 1280 解像度で bf16 約 12〜16GB VRAM、`--group_offload` で約 10GB VRAM、NF4 量子化／Block Swap で約 8GB VRAM。
-- **GPU が無い／VRAM 8GB 未満の場合：** Muse VM 上での実行は現実的ではないため、ユーザーへ正直に報告し **B-2（ローカル GPU 実行、または Hugging Face ZeroGPU Space デモ）** を案内する。
+- **GPU が無い／VRAM 8GB 未満の場合：** Muse VM 上での実行は現実的ではないため、事実を伝えて **B-2（ローカル GPU 実行、またはオンラインデモ）** を案内する。
 
 #### B-2. ユーザーがローカル PC（またはオンラインデモ）で実行する手順
-ユーザーへ以下の手順を案内し、生成された **`.psd`（または PNG 一式）をそのまま Muse へアップロード**してもらう。
+オンラインデモ用に、あらかじめ Muse 側で「白背景・正方形」に整えた入力画像を渡すと失敗が少ない。
 
 **オンラインデモ（GPU 不要・1 日 1〜2 回程度）：**
 - Hugging Face Space: `https://huggingface.co/spaces/24yearsold/see-through-demo`
@@ -102,8 +95,7 @@ python inference/scripts/inference_psd_blockswap.py --srcp path\to\character.png
 ユーザーが `.psd` またはパーツ PNG 群をアップロードしたら、**Muse VM 上で本スキルのスクリプトを実行**する。
 
 ```bash
-# PSD をそのまま渡して展開＋左右自動分割＋トリミング＋rig.json 一括生成
-python scripts/build_rig.py \
+python <SKILL_DIR>/scripts/build_rig.py \
   --psd uploaded_character.psd \
   --output ./out_model \
   --model-name <char_id> \
@@ -111,5 +103,24 @@ python scripts/build_rig.py \
   --write-character-json
 ```
 
-> **See-through 出力の補完ポイント：**
-> See-through の 23 層出力には `eye_close`（閉じ目）や `mouth_open`（開き口）が含まれない場合がある。未同梱の場合は、ユーザーに「①まずは既存パーツだけで組み込む（簡易開閉）、②GUI 画像生成やペイントソフトで `eye_close.png` / `mouth_open.png` / `hair_side.png` だけ追加して差し替える」の選択肢を提示する。
+---
+
+## ステップ 3：不足パーツ（閉じ目・閉じ口／開き口）の画像生成補完フロー（必須）
+
+1 枚の立ち絵では「目を閉じた状態」と「元絵とは反対の口状態」が存在しないため、See-through 等の出力だけでは瞬きやリップシンクが不完全になる。**コードによる単純な曲線描画ではなく、画像生成（編集）タスクで元絵を観察して補完する**のが最も自然で高品質になる。
+
+### 3-1. 不足パーツの判定ルール
+- **`eye_close`（閉じ目）：** ほぼ確実に不足するため原則生成する。
+- **口パーツの判定：**
+  - 元の立ち絵が **開き口** の場合 → 既存 `mouth` を `mouth_lip_open` として登録し、**`mouth_closed`（閉じ口）** を生成する。
+  - 元の立ち絵が **閉じ口** の場合 → 既存 `mouth` を `mouth_closed` として登録し、**`mouth_lip_open`（開き口）** を生成する。
+
+### 3-2. 画像生成（編集）による作成手順
+1. 元の立ち絵（または顔領域のアップ）を入力画像として、画像生成・編集タスクで **「画風・線色・線幅・顔の位置座標・髪型を一切変えず、両目を自然に閉じて口を閉じた（または開けた）顔」** を生成する。
+   - **観察ポイント：** 元の立ち絵の上まつ毛の色・目尻の跳ね方・二重ライン・唇の輪郭色・下唇の影を忠実に再現させる。
+2. 生成された顔画像と元の顔ベース（`face_base`）の差分、または単色背景抽出により、**閉じ目ライン（左右分割して `eye_R_closed` / `eye_L_closed`）** と **口パーツ（`mouth_closed` または `mouth_lip_open`）** を透過 PNG として切り出す。
+3. **閉じ目の縦位置合わせ（重要）：**
+   - `eye_R_closed` / `eye_L_closed` の配置位置（`bounds.y`）は目の上下中央ではなく、**元の立ち絵の下瞼の高さ（虹彩の下端が接していた位置）に下端合わせ**する。これにより瞬きしたときに目が上に浮いて見える違和感を防げる。
+4. **比較プレビュー確認ゲート：**
+   - 補完したパーツを `rig.json` へ組み込んだ状態で、**「左：開いた顔 / 右：補完した閉じた顔（＋開き口）」の比較プレビュー画像** を出力してユーザーへ提示する。
+   - ユーザーから OK が出てから Phase 3 の WebGL2 組み込みへ進む。
