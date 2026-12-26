@@ -48,15 +48,11 @@ muse-avatar-chat-space/
 
 ## 使い方（Muse への導入）
 
-1. このリポジトリを Muse のスキル配置ディレクトリに配置します（例：`~/.agents/skills/muse-avatar-chat-space/` または作業ディレクトリの `.agents/skills/muse-avatar-chat-space/`）。
-   ```bash
-   git clone https://github.com/toko-okot/muse-avatar-chat-space.git
-   ```
-2. キャラクターの**全身立ち絵**（背景透過 PNG 推奨。白背景でも可）を用意します。
-3. Muse に立ち絵を添付し、次のように依頼します。
-   > `muse-avatar-chat-space` スキルを使って、この立ち絵の会話アバタースペースを作って。キャラクター名は「〇〇」、口調は「〜」でお願いします。
+1. キャラクターの**全身立ち絵**（背景透過 PNG 推奨。白背景でも可）を用意します。
+2. Muse に立ち絵を添付し、このリポジトリのURLとともに次のように依頼します。
+   > muse-avatar-chat-space (https://github.com/toko-okot/muse-avatar-chat-space.git) のスキルを使って、この立ち絵の会話アバタースペースを作って。キャラクター名は「〇〇」、口調は「〜」でお願い。
 
-4. Muse が以下の順に確認しながら進めてくれます。
+3. Muse が以下の順に確認しながら進めてくれます。
    - **Step 1:** 既存 TTS の確認（なければ Irodori-TTS / Chibi-TTS の導入相談）
    - **Step 2:** まずは静止立ち絵で動く会話スペースを作成・実機確認
    - **Step 3:** Live2D 風に移行したいか確認 → 分割方式（Nano Banana 3 API / See-through）の選択
