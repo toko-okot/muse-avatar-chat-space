@@ -23,16 +23,16 @@ Android・iPhone（iOS）両方のスマートフォン縦画面および PC ブ
    - すでに Muse 環境に TTS がある場合は既存環境をそのまま再利用（再インストール・モデル破壊を防止）。
    - 未導入の場合は **Irodori-TTS** または **Chibi-TTS** 等の導入を案内します。
    - 新規ボイス作成時は、特徴の異なる **5 候補を一括生成して聴き比べ**、気に入った声を選んで確定できます。
-   - 音声サーバーの接続切れを防ぐため、`systemd` 常駐＋5 分ヘルスチェック復旧（またはサーバー側自動起動ラッパー）まで完了してから次へ進みます。
    - 背景画像は **ユーザーアップロード / 立ち絵に合わせた自動生成 / 単色・グラデーション** から選択可能です。
 2. **まずは静止立ち絵で動くチャットスペースを構築（Phase 1）**
-   - **Android・iPhone 両対応**の縦画面レイアウト（キャラの上半身を大きく見せるクローズアップ構図がデフォルト。設定で全身表示へ切替可能）。
-   - テキスト入力＋Web Speech API ハンズフリー通話モード＋自動読み上げ。
+   - **Android・iPhone 両対応**の縦画面没入型レイアウト（キャラの上半身を大きく見せるクローズアップ構図をデフォルト採用。設定で全身表示へ切替可能）。
+   - テキスト入力＋Web Speech API ハンズフリー通話モード（無操作自動 OFF 付き）＋自動読み上げ（iOS/Android Autoplay 対策・連打重なり防止・TTS 3 段階自動復旧フォールバック）。
    - 後から Live2D 風描画へ差し替えやすいモジュール分離設計。
 3. **希望に応じてレイヤー分割・不足パーツ補完 → Live2D 風アバターへ移行（Phase 2〜3）**
-   - **API 方式（Nano Banana 3 等）** または **See-through 方式**（Muse VM 実行 / ローカル PC・オンラインデモ実行＋VM 上スクリプト後処理）を選択可能。
+   - **API 方式（Nano Banana 3 等）** または **See-through 方式**（Muse VM 実行 / Muse ブラウザでのオンラインデモ実行 / ローカル PC・手動デモ実行＋VM 上スクリプト後処理）を選択可能。透過 PNG 立ち絵は白背景へ変換せず透過のまま扱います。
    - 1 枚の立ち絵で不足する **閉じ目・閉じ口（または開き口）** は、元絵をよく観察した画像生成タスクで補完し、閉じ目は下瞼の高さに合わせて「開いた顔 vs 閉じた顔」の比較プレビュー確認後に組み込みます。
-   - WebGL2 描画、Web Audio API 周波数帯域リップシンク、全 10 表情の文脈・タイムライン遷移、タップ／なでなで（音声・吹き出し・リップシンク連動）／小物着脱リアクションまで対応します。
+   - **WebGL2 描画 ＋ PC 版 Canvas2D アニメーション自動フォールバック：** PC 版 Chrome 等で WebGL2 の取得・描画に失敗した場合でも静止画に落とさず、同じ `rig.json` とパーツ PNG で瞬き・視線・揺れ・10 表情・リップシンク・タップ／なでなでがすべて動く Canvas2D レンダラへ自動切替します（WebGL2 復旧の定期再試行付き）。
+   - 共通 `headPivot` に基づく首傾げ階層変換（FK）、Web Audio API 周波数帯域リップシンク、全 10 表情の文脈・タイムライン遷移、タップ／なでなで／小物着脱リアクションまで対応します。
 
 ## ディレクトリ構成
 
@@ -45,9 +45,9 @@ muse-avatar-chat-space/
 ├── .gitignore
 ├── references/
 │   ├── tts-setup-guide.md                    # Irodori / Chibi-TTS 導入・5 候補オーディション・常駐化＆自動復旧指針
-│   ├── space-architecture.md                 # Android/iOS 対応 UI・上半身フレーミング・単一再生マネージャー・通話モード
+│   ├── space-architecture.md                 # Android/iOS 対応・アイコン化ヘッダー・上半身フレーミング・単一再生マネージャー
 │   ├── layer-decomposition-guide.md          # NB3 API / See-through / 不足パーツ生成補完（下瞼合わせ）ガイド
-│   └── webgl2-rigging-and-expressions.md     # rig.json 仕様・定番崩れ修正・10 表情・リップシンク・物理・タッチ仕様
+│   └── webgl2-rigging-and-expressions.md     # WebGL2/Canvas2D フォールバック・首傾げ FK・10 表情・リップシンク・タッチ仕様
 └── scripts/
     ├── extract_psd.py                        # See-through 等の PSD から同サイズ透過 PNG を一括書き出し
     ├── preprocess_parts.py                   # 白背景の滑らかな透過抜き・リサイズ・位置合わせアンカー付与
@@ -134,7 +134,7 @@ python scripts/trim_parts.py \
 - **Chibi-TTS** — 導入候補としてサポート
 - **Web Audio API**（`AudioContext` / `AnalyserNode` / `DelayNode`）— 音声駆動リップシンク・遅延同期
 - **Web Speech API**（`SpeechRecognition`）— ブラウザ音声入力・ハンズフリー通話モード
-- **WebGL2** — 軽量アバター描画・ステンシルクリッピング
+- **WebGL2 / Canvas2D** — 軽量アバター描画・ステンシルクリッピング（PC 版等で WebGL2 失敗時は Canvas2D アニメーションへ自動フォールバック）
 
 ### Python スクリプト依存ライブラリ
 - `Pillow` / `NumPy` / `OpenCV` (`opencv-python`) / `psd-tools`
