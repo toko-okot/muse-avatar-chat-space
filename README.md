@@ -1,0 +1,103 @@
+# muse-avatar-chat-space
+
+全身立ち絵 1 枚から、**Muse** 上で動く音声会話・表情変化・Live2D風アニメーション対応のチャットスペースを構築するための **Agent Skill (`SKILL.md`)** と **補助スクリプト集** です。
+
+## できること
+
+1. **TTS 環境の事前確認・導入支援（Phase 0）**
+   - すでに Muse 環境に TTS がある場合は既存環境をそのまま再利用（再インストール・モデル破壊を防止）。
+   - 未導入の場合は **Irodori-TTS** または **Chibi-TTS** 等の導入を案内し、音声生成が確認できてからスペース構築へ進みます。
+2. **まずは静止立ち絵で動くチャットスペースを構築（Phase 1）**
+   - Android スマホ縦画面最優先の没入型レイアウト（キーボード展開時の崩れ防止）。
+   - テキスト入力＋Web Speech API ハンズフリー通話モード＋自動読み上げ（Android Autoplay 対策・連打重なり防止）。
+   - 後から Live2D 風描画へ差し替えやすいモジュール分離設計。
+3. **希望に応じてレイヤー分割 → Live2D 風アバターへ移行（Phase 2〜3）**
+   - **API 方式（Nano Banana 3 等）** または **See-through 方式** を選択可能。
+   - See-through 方式では「Muse VM 上で実行（GPU/メモリ条件を満たす場合）」または「ローカル PC / オンラインデモで実行して PSD・PNG をアップロードし、左右分割や `rig.json` 生成を Muse VM 上のスクリプトで自動実行」を選択できます。
+   - WebGL2 描画、Web Audio API 周波数帯域リップシンク（110ms `DelayNode` 同期）、全 10 表情の文脈・タイムライン遷移、タップ／なでなで／小物着脱リアクションまで対応します。
+
+## ディレクトリ構成
+
+```text
+muse-avatar-chat-space/
+├── README.md                                 # このファイル
+├── SKILL.md                                  # Muse 用 Agent Skill 本体（Phase 0〜3 の進行手順）
+├── requirements.txt                          # スクリプト用 Python 依存パッケージ
+├── .gitignore
+├── references/
+│   ├── tts-setup-guide.md                    # Irodori-TTS / Chibi-TTS 導入・常駐化・永続キャッシュ指針
+│   ├── space-architecture.md                 # フルスタック構成・単一再生マネージャー・通話モード・Android UI 仕様
+│   ├── layer-decomposition-guide.md          # NB3 API / See-through (VM・ローカル) / GUI 抽出プロンプト集
+│   └── webgl2-rigging-and-expressions.md     # rig.json 仕様・定番崩れ修正・10 表情・リップシンク・物理・タッチ仕様
+└── scripts/
+    ├── extract_psd.py                        # See-through 等の PSD から同サイズ透過 PNG を一括書き出し
+    ├── preprocess_parts.py                   # 白背景の滑らかな透過抜き・リサイズ・位置合わせアンカー付与
+    ├── build_rig.py                          # 左右パーツ自動分割＋トリミング＋rig.json / character.json 一括生成
+    └── trim_parts.py                         # 個別パーツの余白再トリミング＋rig.json の bounds 自動更新
+```
+
+## 使い方（Muse への導入）
+
+1. このリポジトリを Muse のスキル配置ディレクトリに配置します（例：`~/.agents/skills/muse-avatar-chat-space/` または作業ディレクトリの `.agents/skills/muse-avatar-chat-space/`）。
+   ```bash
+   git clone https://github.com/<your-account>/muse-avatar-chat-space.git
+   ```
+2. キャラクターの**全身立ち絵**（背景透過 PNG 推奨。白背景でも可）を用意します。
+3. Muse に立ち絵を添付し、次のように依頼します。
+   > `muse-avatar-chat-space` スキルを使って、この立ち絵の会話アバタースペースを作って。キャラクター名は「〇〇」、口調は「〜」でお願いします。
+
+4. Muse が以下の順に確認しながら進めてくれます。
+   - **Step 1:** 既存 TTS の確認（なければ Irodori-TTS / Chibi-TTS の導入相談）
+   - **Step 2:** まずは静止立ち絵で動く会話スペースを作成・実機確認
+   - **Step 3:** Live2D 風に移行したいか確認 → 分割方式（Nano Banana 3 API / See-through）の選択
+   - **Step 4:** パーツの自動処理（`scripts/`）と WebGL2 アバター＋リップシンク＋10 表情の組み込み
+
+## スクリプト単体の使い方
+
+Python 3.10+ 環境で依存パッケージをインストールしてください。
+
+```bash
+pip install -r requirements.txt
+```
+
+### 1. PSD からレイヤー PNG を一括抽出（See-through 出力向け）
+```bash
+python scripts/extract_psd.py --psd path/to/character.psd --output ./parts_raw
+```
+
+### 2. 白背景パーツ画像（GUI 生成等）の滑らかな透過＆1280px リサイズ
+```bash
+python scripts/preprocess_parts.py --input ./raw_jpgs --output ./parts_raw --max-size 1280
+```
+- `eyewear` / `glasses` / `front` を含むファイル名は内側の白も透過します（`--remove-inner-keywords` で変更可）。
+- お絵かきソフトでの座標ズレ防止用アンカーが必要な場合は `--marker-size 4 --top-marker` を付けてください（書き出し前に消去）。
+
+### 3. パーツ PNG 群（または PSD）から `rig.json`＋`parts/` を自動生成
+```bash
+# PNG フォルダから生成（左右ペアの自動分割・pivot 統一・zIndex 連番付与）
+python scripts/build_rig.py \
+  --input ./parts_raw \
+  --output ./out_model \
+  --model-name mychar \
+  --src-prefix ./characters/mychar/parts \
+  --write-character-json
+
+# PSD を直接渡してワンショット生成することも可能
+python scripts/build_rig.py \
+  --psd path/to/character.psd \
+  --output ./out_model \
+  --model-name mychar
+```
+
+### 4. 手直ししたパーツの余白トリミング＆`rig.json` の `bounds` 自動更新
+```bash
+python scripts/trim_parts.py \
+  --rig ./out_model/rig.json \
+  --parts-dir ./out_model/parts \
+  --targets eye_R_lashes_lower eye_L_lashes_lower
+```
+
+## セキュリティ・ライセンス上の注意
+
+- 外部ツールとして **LangCore Live2D Studio** や **See-through** を利用する場合は、必ず公式 GitHub リポジトリのみを利用してください。第三者が配布している非公式 Windows インストーラー（`LangCore-Live2D-Studio-x64.7z` / `.exe` 等）はマルウェアの疑いがあるため絶対にダウンロード・実行しないでください。
+- 外部 OSS（`Misakago/langcore-live2d-studio` の AGPL-3.0、`shitagaki-lab/see-through` 等）のライセンス条件は、公開・再配布を行う場合に各リポジトリの `LICENSE` を確認してください。
