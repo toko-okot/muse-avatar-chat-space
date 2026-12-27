@@ -179,18 +179,6 @@ python -m unittest discover -s tests -v
 - **Web Speech API**（`SpeechRecognition`）— ブラウザ音声入力・ハンズフリー通話モード
 - **WebGL2 / Canvas2D** — 軽量アバター描画・ステンシルクリッピング（PC 版等で WebGL2 失敗時は Canvas2D アニメーションへ自動フォールバック）
 
-### Python スクリプト依存ライブラリ
-- `Pillow` / `NumPy` / `OpenCV` (`opencv-python-headless`。GUI 不要で VM 環境でも導入しやすいため headless 版を使用) / `psd-tools`
-
-## フィードバック
-
-不具合や「この端末では動いた／動かなかった」という報告は GitHub Issue へお願いします。その際、以下を書いていただけると切り分けが速くなります。
-
-- 端末・OS・ブラウザ（例：Android / Chrome、iPhone / Safari、PC / Chrome）
-- どの Phase で起きたか（Phase 1 の静止立ち絵か、Phase 3 の Live2D 風か）
-- 症状と再現手順
-- あれば `[tts-timing]` / `[expression]` ログの抜粋（個人情報は伏せてください）
-
 ## ライセンス
 
 - 本リポジトリ内のスキル定義・ドキュメント・Python スクリプトは **[CC BY-NC 4.0](./LICENSE)**（表示 - 非営利）で提供します。**商用利用は不可**です。
