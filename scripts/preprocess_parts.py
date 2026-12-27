@@ -3,11 +3,15 @@
 
 GUI 版 Nano Banana 3 等で抽出したパーツ画像の白フチ・ジャギーを抑え、
 必要に応じてお絵かきソフトでの座標ズレ防止アンカーを付与する。
+
+リサイズはセット全体で共通のスケール係数を適用し、パーツ間の相対位置・相対サイズを保つ。
+アンカーを付けた画像を build_rig.py へ渡す前に --strip-marker で除去すること。
 """
 
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import cv2
@@ -88,6 +92,21 @@ def add_anchor_marker(
     return Image.fromarray(arr, mode="RGBA")
 
 
+def strip_anchor_marker(
+    img_rgba: np.ndarray,
+    color: tuple[int, int, int] = (0, 255, 0),
+) -> np.ndarray:
+    """緑アンカー（純緑ピクセル）を透明化して除去する。"""
+    out = img_rgba.copy()
+    mask = (
+        (out[:, :, 0] == color[0])
+        & (out[:, :, 1] == color[1])
+        & (out[:, :, 2] == color[2])
+    )
+    out[mask] = (0, 0, 0, 0)
+    return out
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="白背景パーツ画像を滑らかに透過抜きして PNG 変換＆リサイズします。"
@@ -100,8 +119,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--remove-inner-keywords",
         nargs="*",
-        default=["eyewear", "glasses", "front"],
-        help="ファイル名に含まれていれば内側の白もすべて透過するキーワード",
+        default=["eyewear", "glasses"],
+        help="ファイル名に含まれていれば内側の白もすべて透過するキーワード"
+        "（既定: eyewear glasses。front_hair 等の白ハイライトを抜かないため front は含めない）",
     )
     parser.add_argument(
         "--marker-size",
@@ -110,15 +130,36 @@ def parse_args() -> argparse.Namespace:
         help="座標保持用緑アンカーのサイズ(px)。0 なら付与しない（ペイントソフト編集時は 4〜8 推奨）",
     )
     parser.add_argument(
+        "--strip-marker",
+        action="store_true",
+        help="入力画像の緑アンカー（純緑）を透明化して除去する（build_rig.py へ渡す前に使う）",
+    )
+    parser.add_argument(
         "--top-marker",
         action="store_true",
         help="上端左角にも緑アンカーを配置する（--marker-size > 0 時のみ有効）",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not (0 <= args.white_low < args.white_high <= 255):
+        parser.error(
+            "--white-low と --white-high は 0 <= white-low < white-high <= 255 "
+            f"を満たしてください（現在: {args.white_low}, {args.white_high}）"
+        )
+    if args.max_size < 0:
+        parser.error("--max-size は 0 以上で指定してください（0 でリサイズ無効）")
+    if args.marker_size < 0:
+        parser.error("--marker-size は 0 以上で指定してください")
+    return args
 
 
 def main() -> None:
     args = parse_args()
+    if not args.input.is_dir():
+        print(
+            f"エラー: 入力ディレクトリが見つかりません: {args.input}",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
     args.output.mkdir(parents=True, exist_ok=True)
 
     exts = {".jpg", ".jpeg", ".png", ".webp"}
@@ -131,12 +172,32 @@ def main() -> None:
 
     keywords = [k.lower() for k in args.remove_inner_keywords]
 
+    # セット全体で共通スケール係数を決める（画像ごとに縮めると相対位置が崩れる）。
+    sizes: dict[Path, tuple[int, int]] = {}
+    for path in targets:
+        with Image.open(path) as im:
+            sizes[path] = im.size
+    unique_sizes = sorted(set(sizes.values()))
+    if len(unique_sizes) > 1:
+        print(
+            "[警告] 入力画像のサイズが揃っていません: "
+            + ", ".join(f"{w}x{h}" for w, h in unique_sizes)
+            + "。共通スケールで処理しますが、元キャンバスが同じか確認してください"
+        )
+    common_scale = 1.0
+    if args.max_size > 0:
+        longest = max(max(w, h) for w, h in sizes.values())
+        if longest > args.max_size:
+            common_scale = args.max_size / longest
+
     for path in targets:
         stem_l = path.stem.lower()
         remove_inner = any(k in stem_l for k in keywords)
 
         with Image.open(path) as im:
             arr = np.array(im.convert("RGBA"))
+            if args.strip_marker:
+                arr = strip_anchor_marker(arr)
             arr_trans = make_bg_transparent_smooth(
                 arr,
                 white_low=args.white_low,
@@ -145,14 +206,12 @@ def main() -> None:
             )
             out_im = Image.fromarray(arr_trans, mode="RGBA")
 
-            if args.max_size > 0:
+            if common_scale < 1.0:
                 w, h = out_im.size
-                if max(w, h) > args.max_size:
-                    scale = args.max_size / max(w, h)
-                    out_im = out_im.resize(
-                        (round(w * scale), round(h * scale)),
-                        Image.Resampling.LANCZOS,
-                    )
+                out_im = out_im.resize(
+                    (max(1, round(w * common_scale)), max(1, round(h * common_scale))),
+                    Image.Resampling.LANCZOS,
+                )
 
             if args.marker_size > 0:
                 out_im = add_anchor_marker(

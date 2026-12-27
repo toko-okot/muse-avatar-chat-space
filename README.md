@@ -1,7 +1,10 @@
 # muse-avatar-chat-space
 
 全身立ち絵 1 枚から、**Muse** 上で動く音声会話・表情変化・Live2D 風アニメーション対応のチャットスペースを構築するための **Agent Skill (`SKILL.md`)** と **補助スクリプト集** です。  
-Android・iPhone（iOS）両方のスマートフォン縦画面および PC ブラウザに対応しています。  
+Android・iPhone（iOS）両方のスマートフォン縦画面および PC ブラウザに対応しています。
+
+> [!IMPORTANT]
+> **実機確認の範囲について:** サンプルキャラクター（mochi）のスペースで実機確認済みなのは **Android** です。iOS / PC 向けの対策（自動再生アンロック、入力欄 16px、Canvas2D フォールバック等）は設計・仕様として組み込んでいますが、実機での確認はまだ十分ではありません。試した端末での結果は Issue で教えていただけると助かります。  
 1 枚の立ち絵に不足しがちな「閉じ目」「閉じ口（または開き口）」も、スキル内の手順で元絵を観察した生成補完＋比較プレビュー確認まで自動案内します。
 
 > [!NOTE]
@@ -21,7 +24,7 @@ Android・iPhone（iOS）両方のスマートフォン縦画面および PC ブ
 
 1. **環境調査・背景設定・TTS 5 候補オーディション・常駐化（Phase 0）**
    - すでに Muse 環境に TTS がある場合は既存環境をそのまま再利用（再インストール・モデル破壊を防止）。
-   - 未導入の場合は **Irodori-TTS** または **Chibi-TTS** 等の導入を案内します。
+   - 未導入の場合は **Irodori-TTS** または **Chibi-TTS**（実験的候補。5 候補オーディションは Irodori-TTS 前提）等の導入を案内します。
    - 新規ボイス作成時は、特徴の異なる **5 候補を一括生成して聴き比べ**、気に入った声を選んで確定できます。
    - 背景画像は **ユーザーアップロード / 立ち絵に合わせた自動生成 / 単色・グラデーション** から選択可能です。
 2. **まずは静止立ち絵で動くチャットスペースを構築（Phase 1）**
@@ -47,12 +50,22 @@ muse-avatar-chat-space/
 │   ├── tts-setup-guide.md                    # Irodori / Chibi-TTS 導入・5 候補オーディション・常駐化＆自動復旧指針
 │   ├── space-architecture.md                 # Android/iOS 対応・アイコン化ヘッダー・上半身フレーミング・単一再生マネージャー
 │   ├── layer-decomposition-guide.md          # NB3 API / See-through / 不足パーツ生成補完（下瞼合わせ）ガイド
-│   └── webgl2-rigging-and-expressions.md     # WebGL2/Canvas2D フォールバック・首傾げ FK・10 表情・リップシンク・タッチ仕様
-└── scripts/
-    ├── extract_psd.py                        # See-through 等の PSD から同サイズ透過 PNG を一括書き出し
-    ├── preprocess_parts.py                   # 白背景の滑らかな透過抜き・リサイズ・位置合わせアンカー付与
-    ├── build_rig.py                          # 左右パーツ自動分割＋トリミング＋rig.json / character.json 一括生成
-    └── trim_parts.py                         # 個別パーツの余白再トリミング＋rig.json の bounds 自動更新
+│   ├── webgl2-rigging-and-expressions.md     # WebGL2/Canvas2D フォールバック・首傾げ FK・10 表情・リップシンク・タッチ仕様
+│   └── verification-checklist.md             # Phase 別実機確認チェックリスト・強制失敗手順・報告ルール
+├── templates/                                # 検証済み部品の雛形（流用してキャラごとに調整）
+│   ├── playback-manager.ts                   # 単一再生マネージャー
+│   ├── expression-timeline.ts                # 表情タグのパースと発火時刻計算
+│   ├── keyboard-viewport.ts                  # visualViewport で下部 UI のみ持ち上げ
+│   ├── ensure-tts-server.sh                  # TTS 常駐サーバーの自動復旧スクリプト雛形
+│   └── tts-serve.service.example              # systemd ユニット雛形
+├── scripts/
+│   ├── extract_psd.py                        # See-through 等の PSD から同サイズ透過 PNG を一括書き出し
+│   ├── preprocess_parts.py                   # 白背景の滑らかな透過抜き・共通スケールリサイズ・アンカー付与/除去
+│   ├── build_rig.py                          # 左右パーツ自動分割＋トリミング＋rig.json / character.json 一括生成
+│   ├── trim_parts.py                         # 個別パーツの余白再トリミング＋rig.json の bounds 自動更新
+│   └── validate_rig.py                       # rig.json 整合チェック＋合成プレビュー生成
+└── tests/
+    └── test_scripts.py                       # スクリプトの unittest（合成 PNG 使用）
 ```
 
 ## 使い方（Muse への導入）
@@ -85,8 +98,9 @@ python scripts/extract_psd.py --psd path/to/character.psd --output ./parts_raw
 ```bash
 python scripts/preprocess_parts.py --input ./raw_jpgs --output ./parts_raw --max-size 1280
 ```
-- `eyewear` / `glasses` / `front` を含むファイル名は内側の白も透過します（`--remove-inner-keywords` で変更可）。
-- お絵かきソフトでの座標ズレ防止用アンカーが必要な場合は `--marker-size 4 --top-marker` を付けてください（書き出し前に消去）。
+- `eyewear` / `glasses` を含むファイル名は内側の白も透過します（`--remove-inner-keywords` で変更可。`front_hair` の白ハイライトを抜かないため `front` は既定に含めていません）。
+- リサイズはセット全体で共通スケールを適用し、パーツ間の相対位置を保ちます（サイズが揃っていない入力は警告表示）。
+- お絵かきソフトでの座標ズレ防止用アンカーが必要な場合は `--marker-size 4 --top-marker` を付けてください。`build_rig.py` へ渡す前に `--strip-marker` でアンカーを除去してください。
 
 ### 3. パーツ PNG 群（または PSD）から `rig.json`＋`parts/` を自動生成
 ```bash
@@ -105,12 +119,32 @@ python scripts/build_rig.py \
   --model-name mychar
 ```
 
+パーツサイズ不一致・不足パーツ・未知ファイル・左右分割の切断線接触は警告表示されます。`--strict`（サイズ不一致をエラー化）、`--split-x`（切断位置調整）、`--mouth-state open|closed`（`mouth.png` の登録先）、`--accent` / `--license` / `--creator-name`（character.json 用。ライセンスは未指定なら書かれません）が使えます。
+
 ### 4. 手直ししたパーツの余白トリミング＆`rig.json` の `bounds` 自動更新
 ```bash
 python scripts/trim_parts.py \
   --rig ./out_model/rig.json \
   --parts-dir ./out_model/parts \
   --targets eye_R_lashes_lower eye_L_lashes_lower
+```
+
+`--dry-run` で変更内容だけを先に確認できます。
+
+### 5. rig.json の整合チェック＆合成プレビュー
+
+```bash
+python scripts/validate_rig.py \
+  --rig ./out_model/rig.json \
+  --preview ./out_model/preview.png
+```
+
+必須フィールド・パーツファイル存在・bounds・pivot・id/zIndex 重複・必須パーツ不足をチェックし、合成画像に pivot マーカーを重ねたプレビューを生成します（左右・pivot 位置・閉じ目の高さの目視確認用）。
+
+### スクリプトのテスト
+
+```bash
+python -m unittest discover -s tests -v
 ```
 
 ## セキュリティ・ライセンス上の注意
@@ -131,13 +165,22 @@ python scripts/trim_parts.py \
 ### 音声合成（TTS）・音声認識・Web 技術
 - **[Irodori-TTS](https://github.com/Aratako/Irodori-TTS)**（`MIT License`）— テキスト制御 TTS 本体・モデル
 - **[irodori-cpu](https://github.com/nyosegawa/irodori-cpu)**（`Apache-2.0`）— CPU のみで高速動作する Irodori-TTS ランタイム（PDD4 等に対応）
-- **Chibi-TTS** — 導入候補としてサポート
+- **Chibi-TTS** — 導入候補として案内（本スキルでは導入手順未整備の実験的候補）
 - **Web Audio API**（`AudioContext` / `AnalyserNode` / `DelayNode`）— 音声駆動リップシンク・遅延同期
 - **Web Speech API**（`SpeechRecognition`）— ブラウザ音声入力・ハンズフリー通話モード
 - **WebGL2 / Canvas2D** — 軽量アバター描画・ステンシルクリッピング（PC 版等で WebGL2 失敗時は Canvas2D アニメーションへ自動フォールバック）
 
 ### Python スクリプト依存ライブラリ
-- `Pillow` / `NumPy` / `OpenCV` (`opencv-python`) / `psd-tools`
+- `Pillow` / `NumPy` / `OpenCV` (`opencv-python-headless`。GUI 不要で VM 環境でも導入しやすいため headless 版を使用) / `psd-tools`
+
+## フィードバック
+
+不具合や「この端末では動いた／動かなかった」という報告は GitHub Issue へお願いします。その際、以下を書いていただけると切り分けが速くなります。
+
+- 端末・OS・ブラウザ（例：Android / Chrome、iPhone / Safari、PC / Chrome）
+- どの Phase で起きたか（Phase 1 の静止立ち絵か、Phase 3 の Live2D 風か）
+- 症状と再現手順
+- あれば `[tts-timing]` / `[expression]` ログの抜粋（個人情報は伏せてください）
 
 ## ライセンス
 
