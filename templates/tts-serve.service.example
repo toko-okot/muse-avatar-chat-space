@@ -1,0 +1,65 @@
+# tts-serve.service.example — Irodori-TTS 常駐サーバーの systemd ユニット雛形
+#
+# 配置方法（ユーザーサービスとして登録する場合）:
+#   1. ensure-tts-server.sh を永続ディレクトリへ置き、実行権限を付ける。
+#        例: ~/irodori/ensure-tts-server.sh
+#   2. このファイルを ~/.config/systemd/user/tts-serve.service としてコピーし、
+#      下記の /home/USER/... を実際のパスへ書き換える。
+#   3. systemctl --user daemon-reload
+#      systemctl --user enable --now tts-serve.service
+#   4. 状態確認: systemctl --user status tts-serve.service
+#      ログ確認: journalctl --user -u tts-serve.service -f
+#      health 確認: curl http://127.0.0.1:8080/health
+#
+# 注意:
+#   - VM 入れ替え直後はユーザーサービス自体が止まっている場合がある。
+#     そのため systemd 任せにせず、スペースを開いた直後にも
+#     ensure-tts-server.sh（引数なし）を 1 回実行して自動復旧させること。
+#   - ログアウト後も常駐させたい環境では `loginctl enable-linger $USER`
+#     が必要になる場合がある（環境により権限が要る）。
+#   - システムサービスとして登録する場合は /etc/systemd/system/ へ置き、
+#     [Service] に User=<実行ユーザー> を追加し、[Install] の
+#     WantedBy を multi-user.target に変える。
+#   - host は 127.0.0.1（localhost 限定）のままにすること。
+#     0.0.0.0 で外部公開すると不正リクエストによる CPU 枯渇の原因になる。
+#   - 常駐プロセスは 1 つに限定する（メモリを大きく消費するため）。
+#     ensure スクリプト側の flock と health 確認で二重起動を防いでいる。
+
+[Unit]
+Description=Irodori-TTS resident server (irodori-cpu serve, localhost only)
+After=network.target
+
+[Service]
+Type=simple
+
+# --- 環境に合わせて書き換える -------------------------------------------------
+# ensure スクリプトの絶対パス。--foreground でサーバーを exec して常駐する。
+ExecStart=/home/USER/irodori/ensure-tts-server.sh --foreground
+# 起動直後に health 待ち + ダミー文「あ」のウォームアップを行う。
+# 合成失敗は警告のみでサービスを落とさない（ensure スクリプト側で吸収）。
+ExecStartPost=/home/USER/irodori/ensure-tts-server.sh --warmup
+WorkingDirectory=/home/USER/irodori
+
+# --- 設定の上書き例（必要なものだけ有効化する） --------------------------------
+# Environment=TTS_BIN=/home/USER/irodori/irodori-cpu
+# Environment=TTS_MODEL=irodori-tts-v5-pdd4
+# Environment=TTS_HOST=127.0.0.1
+# Environment=TTS_PORT=8080
+# Environment=TTS_THREADS=2
+# Environment=TTS_PRECISION=int8
+# Environment=VOICES_DIR=/home/USER/irodori/voices
+# Environment=HEALTH_TIMEOUT_SEC=60
+# Environment=WARMUP_VOICE=char-a
+
+# 落ちたら自動で起こし直す。ensure スクリプトは永続ボイスディレクトリの
+# 全キャラクターを --add-voice で一括登録し直すため、再起動で声は消えない。
+Restart=always
+RestartSec=3
+
+# 停止時に子プロセスまで確実に終了させる。
+KillMode=control-group
+TimeoutStopSec=10
+
+[Install]
+# ユーザーサービス用。システムサービスの場合は multi-user.target に変える。
+WantedBy=default.target

@@ -8,6 +8,8 @@
 - 目パーツの pivot を eyeRCenter / eyeLCenter へ完全統一、口パーツを mouthCenter へ統一
 - メガネパーツを id="glasses", group="face", pivot=両目中心 として自動設定（2.5D視差追従）
 - オプションで character.json 雛形および PACK_BASELINES 用メトリクスを出力
+- パーツサイズ不一致・不足パーツ・未知ファイル・左右分割の切断線接触を警告として一覧表示
+  （--strict 指定時はサイズ不一致をエラーにする）
 """
 
 from __future__ import annotations
@@ -22,9 +24,19 @@ import numpy as np
 from PIL import Image
 
 
-def get_ordered_specs(lower_lash_id_mode: str = "standard") -> list[tuple]:
+def get_ordered_specs(
+    lower_lash_id_mode: str = "standard", mouth_state: str = "closed"
+) -> list[tuple]:
     lower_r = "eye_R_lashes_lower" if lower_lash_id_mode == "standard" else "eye_R_under_line"
     lower_l = "eye_L_lashes_lower" if lower_lash_id_mode == "standard" else "eye_L_under_line"
+    # "mouth" という汎用名のファイルは、元の立ち絵の口状態に応じて
+    # mouth_closed / mouth_lip_open のどちらかへ登録する（--mouth-state）。
+    if mouth_state == "open":
+        mouth_closed_stems = ["mouth_close", "mouth_closed"]
+        mouth_open_stems = ["mouth_open", "mouth_lip_open", "mouth"]
+    else:
+        mouth_closed_stems = ["mouth_close", "mouth_closed", "mouth"]
+        mouth_open_stems = ["mouth_open", "mouth_lip_open"]
 
     return [
         ("single", ["back hair", "back_hair"],            "back_hair",          "hair", 16, 14, None),
@@ -44,8 +56,8 @@ def get_ordered_specs(lower_lash_id_mode: str = "standard") -> list[tuple]:
         ("single", ["mouth_cavity"],                      "mouth_cavity",       "face",  8,  6, None),
         ("single", ["mouth_tongue"],                      "mouth_tongue",       "face",  6,  4, "mouth_cavity"),
         ("single", ["mouth_teeth"],                       "mouth_teeth",        "face",  6,  2, "mouth_cavity"),
-        ("single", ["mouth_close", "mouth_closed", "mouth"], "mouth_closed",    "face",  8,  4, None),
-        ("single", ["mouth_open", "mouth_lip_open"],      "mouth_lip_open",     "face",  8,  6, None),
+        ("single", mouth_closed_stems,                    "mouth_closed",    "face",  8,  4, None),
+        ("single", mouth_open_stems,                      "mouth_lip_open",     "face",  8,  6, None),
         ("single", ["nose"],                              "nose",               "face",  2,  2, None),
         ("pair",   ["eyebrow", "brow"],                   "brow_R", "brow_L",   "face",  8,  2, None, None),
         ("pair",   ["eyewhite", "sclera"],                "eye_R_sclera", "eye_L_sclera", "face", 8, 4, None, None),
@@ -162,7 +174,16 @@ def compute_pack_baseline(parts_dir: Path) -> dict:
     }
 
 
-def write_character_json(output_dir: Path, model_id: str, display_name: str, part_count: int, has_glasses: bool) -> Path:
+def write_character_json(
+    output_dir: Path,
+    model_id: str,
+    display_name: str,
+    part_count: int,
+    has_glasses: bool,
+    accent: str = "#6E554B",
+    license_name: str | None = None,
+    creator_name: str = "",
+) -> Path:
     props = []
     if has_glasses:
         props.append(
@@ -177,15 +198,14 @@ def write_character_json(output_dir: Path, model_id: str, display_name: str, par
     data = {
         "schema": 1,
         "id": model_id,
-        "creator": {"name": display_name, "url": ""},
+        "creator": {"name": creator_name, "url": ""},
         "order": 99,
-        "accent": "#6E554B",
+        "accent": accent,
         "assetBase": f"./characters/{model_id}",
         "rig": "rig.json",
         "avatar": {"candidates": ["avatar.png", "parts/face_base.png"], "badgeStyle": "portrait"},
         "render": {"bangsShadow": {"alpha": 0.14, "offsetY": 7.5}},
         "props": props,
-        "license": "CC-BY-NC-ND-4.0",
         "i18n": {
             "ja": {
                 "name": display_name,
@@ -203,6 +223,9 @@ def write_character_json(output_dir: Path, model_id: str, display_name: str, par
             },
         },
     }
+    # ライセンスは指定された場合のみ書く（他者のキャラクターへ勝手に付与しない）。
+    if license_name:
+        data["license"] = license_name
     path = output_dir / "character.json"
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
@@ -218,14 +241,45 @@ def build_rig(
     ahoge_root: tuple[float, float] = (0.5, 0.85),
     lower_lash_id_mode: str = "standard",
     emit_character_json: bool = False,
+    strict: bool = False,
+    split_x: int | None = None,
+    mouth_state: str = "closed",
+    accent: str = "#6E554B",
+    license_name: str | None = None,
+    creator_name: str = "",
 ) -> Path:
+    if not input_dir.is_dir():
+        raise FileNotFoundError(f"入力ディレクトリが見つかりません: {input_dir}")
     parts_out = output_dir / "parts"
     parts_out.mkdir(parents=True, exist_ok=True)
 
-    ordered_specs = get_ordered_specs(lower_lash_id_mode=lower_lash_id_mode)
+    ordered_specs = get_ordered_specs(
+        lower_lash_id_mode=lower_lash_id_mode, mouth_state=mouth_state
+    )
     parts_json: list[dict] = []
     centers: dict[str, list[float]] = {}
     canvas_w = canvas_h = None
+    warnings: list[str] = []
+    used_files: set[Path] = set()
+
+    def load_arr(path: Path) -> np.ndarray:
+        """PNG を読み込み、キャンバスサイズとの不一致を検出する。"""
+        nonlocal canvas_w, canvas_h
+        used_files.add(path)
+        with Image.open(path) as im:
+            arr = np.array(im.convert("RGBA"))
+        h, w = arr.shape[:2]
+        if canvas_w is None:
+            canvas_w, canvas_h = w, h
+        elif (w, h) != (canvas_w, canvas_h):
+            msg = (
+                f"サイズ不一致: {path.name} は {w}x{h}、キャンバスは "
+                f"{canvas_w}x{canvas_h}。bounds/pivot がずれる可能性があります"
+            )
+            if strict:
+                raise ValueError(msg + "（--strict）")
+            warnings.append(msg)
+        return arr
 
     for spec in ordered_specs:
         kind = spec[0]
@@ -236,10 +290,14 @@ def build_rig(
             src_path = find_image(input_dir, stems)
             if not src_path:
                 continue
-            with Image.open(src_path) as im:
-                arr = np.array(im.convert("RGBA"))
-                if canvas_w is None:
-                    canvas_h, canvas_w = arr.shape[:2]
+            if src_path.stem.lower() == "mouth":
+                warnings.append(
+                    f"mouth.png を --mouth-state {mouth_state} として "
+                    f"{part_id} に登録しました。元の口状態と違う場合は "
+                    "--mouth-state を指定してください"
+                )
+            if True:
+                arr = load_arr(src_path)
                 bbox = get_alpha_bbox(arr, alpha_thresh=alpha_thresh)
                 if not bbox:
                     continue
@@ -268,10 +326,8 @@ def build_rig(
                 for p_path, pid, clip_by in [(path_r, id_r, clip_r), (path_l, id_l, clip_l)]:
                     if not p_path:
                         continue
-                    with Image.open(p_path) as im:
-                        arr = np.array(im.convert("RGBA"))
-                        if canvas_w is None:
-                            canvas_h, canvas_w = arr.shape[:2]
+                    if True:
+                        arr = load_arr(p_path)
                         bbox = get_alpha_bbox(arr, alpha_thresh=alpha_thresh)
                         if not bbox:
                             continue
@@ -297,11 +353,21 @@ def build_rig(
             src_path = find_image(input_dir, stems)
             if not src_path:
                 continue
-            with Image.open(src_path) as im:
-                arr = np.array(im.convert("RGBA"))
-                if canvas_w is None:
-                    canvas_h, canvas_w = arr.shape[:2]
-                mid_x = canvas_w // 2
+            if True:
+                arr = load_arr(src_path)
+                mid_x = split_x if split_x is not None else canvas_w // 2
+                if not (0 < mid_x < canvas_w):
+                    raise ValueError(
+                        f"--split-x は 1〜{canvas_w - 1} の範囲で指定してください: {mid_x}"
+                    )
+                # 切断線に不透明ピクセルが触れていると、パーツが中央で切れている疑いがある。
+                cut_alpha = arr[:, max(0, mid_x - 1) : mid_x + 1, 3]
+                if np.any(cut_alpha > alpha_thresh):
+                    warnings.append(
+                        f"左右分割の切断線 x={mid_x} に {src_path.name} の不透明ピクセルが"
+                        "触れています。キャラが中央からずれている場合は --split-x で"
+                        "切断位置を調整してください"
+                    )
 
                 # 画面左 -> _R（キャラ右）
                 left_half = arr[:, :mid_x]
@@ -350,6 +416,44 @@ def build_rig(
 
     if canvas_w is None or not parts_json:
         raise FileNotFoundError(f"{input_dir} から有効なパーツ PNG が見つかりませんでした。")
+
+    # 見つかった / 不足 / 未知ファイルのレポート（静かな失敗を防ぐ）。
+    found_ids = [p["id"] for p in parts_json]
+    all_ids: list[str] = []
+    known_stems: set[str] = set()
+    for spec in ordered_specs:
+        known_stems.update(stem.lower() for stem in spec[1])
+        if spec[0] == "single":
+            all_ids.append(spec[2])
+        else:
+            all_ids.extend([spec[2], spec[3]])
+            known_stems.update([spec[2].lower(), spec[3].lower()])
+    missing_ids = [pid for pid in all_ids if pid not in found_ids]
+    unknown_files = sorted(
+        p.name
+        for p in input_dir.iterdir()
+        if p.is_file()
+        and p.suffix.lower() == ".png"
+        and p.stem.lower() not in known_stems
+    )
+    essential_ids = [
+        "face_base", "eye_R_sclera", "eye_L_sclera",
+        "eye_R_iris", "eye_L_iris", "mouth_closed", "mouth_lip_open",
+        "eye_R_closed", "eye_L_closed",
+    ]
+    missing_essential = [pid for pid in essential_ids if pid not in found_ids]
+    print(f"パーツレポート: 採用 {len(found_ids)} 件: {', '.join(found_ids)}")
+    if missing_ids:
+        print(f"  不足（任意パーツ含む）: {', '.join(missing_ids)}")
+    if missing_essential:
+        warnings.append(
+            "必須級パーツが不足しています（瞬き・リップシンク等が不完全になります）: "
+            + ", ".join(missing_essential)
+        )
+    if unknown_files:
+        print(f"  未知ファイル（未使用）: {', '.join(unknown_files)}")
+    for msg in warnings:
+        print(f"[警告] {msg}")
 
     eye_r_center = centers.get("eye_R_sclera", [0.47, 0.18])
     eye_l_center = centers.get("eye_L_sclera", [0.53, 0.18])
@@ -407,7 +511,10 @@ def build_rig(
     print(f"PACK_BASELINES 値: '{model_name}': {json.dumps(baseline)}")
 
     if emit_character_json:
-        char_path = write_character_json(output_dir, model_name, display_name, len(parts_json), has_glasses)
+        char_path = write_character_json(
+            output_dir, model_name, display_name, len(parts_json), has_glasses,
+            accent=accent, license_name=license_name, creator_name=creator_name,
+        )
         print(f"キャラクター定義生成: {char_path}")
 
     return rig_path
@@ -445,6 +552,37 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="character.json の雛形も同時出力する",
     )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="パーツサイズ不一致を警告ではなくエラーにする",
+    )
+    parser.add_argument(
+        "--split-x",
+        type=int,
+        default=None,
+        help="左右ペアパーツの切断位置 x（既定: キャンバス中央）。キャラが中央からずれている場合に指定",
+    )
+    parser.add_argument(
+        "--mouth-state",
+        choices=["open", "closed"],
+        default="closed",
+        help="mouth.png（汎用名）の口状態。open なら mouth_lip_open、closed なら mouth_closed へ登録（既定: closed）",
+    )
+    parser.add_argument("--accent", type=str, default="#6E554B", help="character.json のアクセント色")
+    parser.add_argument(
+        "--license",
+        dest="license_name",
+        type=str,
+        default=None,
+        help="character.json の license（未指定ならフィールド自体を省略）",
+    )
+    parser.add_argument(
+        "--creator-name",
+        type=str,
+        default="",
+        help="character.json の creator.name（未指定なら空）",
+    )
     return parser.parse_args()
 
 
@@ -472,6 +610,12 @@ def main() -> None:
                 ahoge_root=(args.ahoge_root[0], args.ahoge_root[1]),
                 lower_lash_id_mode=args.lower_lash_id_mode,
                 emit_character_json=args.write_character_json,
+                strict=args.strict,
+                split_x=args.split_x,
+                mouth_state=args.mouth_state,
+                accent=args.accent,
+                license_name=args.license_name,
+                creator_name=args.creator_name,
             )
     else:
         build_rig(
@@ -484,6 +628,12 @@ def main() -> None:
             ahoge_root=(args.ahoge_root[0], args.ahoge_root[1]),
             lower_lash_id_mode=args.lower_lash_id_mode,
             emit_character_json=args.write_character_json,
+            strict=args.strict,
+            split_x=args.split_x,
+            mouth_state=args.mouth_state,
+            accent=args.accent,
+            license_name=args.license_name,
+            creator_name=args.creator_name,
         )
 
 

@@ -11,7 +11,7 @@
 
 ### A-1. LangCore 4 パス自動分解（最大 47 パーツ）
 - 公式リポジトリ：`https://github.com/Misakago/langcore-live2d-studio`
-- 要件：`GEMINI_API_KEY`（Google AI Studio で請求先を紐づけた従量課金 **Tier 1** が必要。Nano Banana 3 画像モデルは無料枠非対応であり、Google AI Pro の月額サブスク契約とも別枠であることを事前に説明する）。
+- 要件：`GEMINI_API_KEY`（Google AI Studio で請求先を紐づけた従量課金 **Tier 1** が必要。Nano Banana 3 画像モデルは無料枠非対応であり、Google AI Pro の月額サブスク契約とも別枠であることを事前に説明する）。**API キーはチャットに貼らせず**、安全な登録経路（Secure Vault 等）や環境変数で登録してもらうこと。
 - 4 パス分解スクリプト（`scripts/nb3-batch-split/batch_split.py` 等）＋ SIFT 特徴点による自動位置合わせで、`rig.json` と透過 PNG 群を生成する。
 
 ### A-2. GUI 版 Nano Banana 3 で頭部パーツのみ高品質抽出するハイブリッド方式
@@ -47,14 +47,17 @@ free -h
 df -h .
 ```
 - **実行目安：** 1280 解像度で bf16 約 12〜16GB VRAM、`--group_offload` で約 10GB VRAM、NF4 量子化／Block Swap で約 8GB VRAM。
-- **GPU が無い／VRAM 8GB 未満の場合：** Muse VM 上での実行は現実的ではないため、事実を伝えて **B-2（ローカル GPU 実行、またはオンラインデモ）** を案内する。
+- **GPU が無い／VRAM 8GB 未満の場合：** Muse VM 上での実行は現実的ではないため、事実を伝えて **B-2（オンラインデモ）または B-3（ローカル PC 実行）** を案内する。
 
-#### B-2. ユーザーがローカル PC（またはオンラインデモ）で実行する手順
-オンラインデモ用に、あらかじめ Muse 側で「白背景・正方形」に整えた入力画像を渡すと失敗が少ない。
+#### B-2. オンラインデモで実行する（Muse のブラウザ、またはユーザー自身）
+オンラインデモへ渡す入力画像は、デモ側の処理が安定しやすい「白背景・正方形」に整えたものを用意すると失敗が少ない（透過 PNG の原本は保持し、後工程では透過のまま扱う）。外部デモへ立ち絵画像を送信する点は事前に明示して了承を得ること。
 
 **オンラインデモ（GPU 不要・1 日 1〜2 回程度）：**
 - Hugging Face Space: `https://huggingface.co/spaces/24yearsold/see-through-demo`
 - ModelScope Demo: `https://modelscope.cn/studios/ljsabc/See-Through`
+
+#### B-3. ユーザーがローカル PC で実行する手順
+ローカル実行では、元の立ち絵が透過 PNG なら白背景へ変換せず透過のまま入力してよい。
 
 **ローカル PC（Windows PowerShell / NVIDIA GPU 8GB〜16GB+）：**
 ```powershell

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 作業・出力ディレクトリ（パーツ画像や生成モデルはリポジトリに含めない）
+work_parts/
+parts_raw/
+out_model/
+output/
+input/
+*.psd
+
+# OS / エディタ
+.DS_Store
+.vscode/
+.idea/
