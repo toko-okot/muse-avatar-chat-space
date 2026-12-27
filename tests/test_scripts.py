@@ -300,7 +300,107 @@ class ValidateRigTest(unittest.TestCase):
         validate_rig.render_preview(rig, self.out / "parts", preview)
         self.assertTrue(preview.is_file())
         with Image.open(preview) as im:
-            self.assertEqual(im.size, (CANVAS, CANVAS))
+            # 傾げ左右＋正面の 3 枚並び
+            self.assertEqual(im.size, (CANVAS * 3, CANVAS))
+
+    def _rewrite_rig(self, mutate):
+        rig = json.loads(self.rig_path.read_text(encoding="utf-8"))
+        mutate(rig)
+        self.rig_path.write_text(json.dumps(rig), encoding="utf-8")
+        return rig
+
+    def test_legacy_name_warns_and_fix_names_migrates(self):
+        # mouth_lip_open を旧名 mouth_open へ戻し、ファイルも旧名にする
+        def to_legacy(rig):
+            for p in rig["parts"]:
+                if p["id"] == "mouth_lip_open":
+                    p["id"] = "mouth_open"
+                    p["name"] = "mouth_open"
+                    p["src"] = p["src"].replace("mouth_lip_open.png", "mouth_open.png")
+
+        self._rewrite_rig(to_legacy)
+        parts = self.out / "parts"
+        (parts / "mouth_lip_open.png").rename(parts / "mouth_open.png")
+
+        errors, warnings, _ = validate_rig.validate_rig(self.rig_path)
+        self.assertTrue(any("旧仕様" in w and "mouth_open" in w for w in warnings))
+
+        messages = validate_rig.fix_legacy_names(self.rig_path, parts)
+        self.assertTrue(any("mouth_open -> mouth_lip_open" in m for m in messages))
+        self.assertTrue((parts / "mouth_lip_open.png").is_file())
+        self.assertFalse((parts / "mouth_open.png").exists())
+        rig = json.loads(self.rig_path.read_text(encoding="utf-8"))
+        ids = [p["id"] for p in rig["parts"]]
+        self.assertIn("mouth_lip_open", ids)
+        self.assertNotIn("mouth_open", ids)
+        # 移行後は旧名警告が消える
+        _, warnings, _ = validate_rig.validate_rig(self.rig_path)
+        self.assertFalse(any("旧仕様" in w for w in warnings))
+
+    def test_fix_names_skips_when_target_exists(self):
+        def add_legacy(rig):
+            legacy = dict(rig["parts"][0])
+            legacy["id"] = "mouth_open"
+            legacy["zIndex"] = 999
+            rig["parts"].append(legacy)
+
+        self._rewrite_rig(add_legacy)
+        messages = validate_rig.fix_legacy_names(
+            self.rig_path, self.out / "parts"
+        )
+        self.assertTrue(any("スキップ" in m for m in messages))
+        rig = json.loads(self.rig_path.read_text(encoding="utf-8"))
+        self.assertIn("mouth_open", [p["id"] for p in rig["parts"]])
+
+    def test_central_ornament_split_warns(self):
+        # 首元の星が headwear_R/L に半分ずつ入り、中心で接している状態
+        parts = self.out / "parts"
+        for name, box in (
+            ("headwear_R", (85, 115, 100, 130)),
+            ("headwear_L", (100, 115, 115, 130)),
+        ):
+            arr = np.zeros((15, 15, 4), dtype=np.uint8)
+            arr[:, :] = (240, 200, 60, 255)
+            Image.fromarray(arr, mode="RGBA").save(parts / f"{name}.png")
+
+        def add_pair(rig):
+            for i, (pid, x) in enumerate((("headwear_R", 85), ("headwear_L", 100))):
+                rig["parts"].append(
+                    {
+                        "id": pid,
+                        "name": pid,
+                        "group": "accessory",
+                        "zIndex": 100 + i,
+                        "pivot": [0.5, 0.6],
+                        "bounds": {"x": x, "y": 115, "w": 15, "h": 15},
+                        "src": f"./parts/{pid}.png",
+                    }
+                )
+
+        self._rewrite_rig(add_pair)
+        _, warnings, _ = validate_rig.validate_rig(self.rig_path)
+        self.assertTrue(any("中央飾りの二分割" in w for w in warnings))
+
+    def test_head_pivot_above_mouth_warns(self):
+        def move_pivot(rig):
+            rig["mouthCenter"] = [0.5, 0.45]
+            rig["headPivot"] = [0.5, 0.45]  # 口の高さ＝起点が上すぎる
+            rig["neckPivot"] = [0.5, 0.40]  # headPivot より上
+
+        self._rewrite_rig(move_pivot)
+        _, warnings, _ = validate_rig.validate_rig(self.rig_path)
+        self.assertTrue(any("headPivot" in w and "mouthCenter" in w for w in warnings))
+        self.assertTrue(any("neckPivot" in w for w in warnings))
+
+    def test_head_pivot_below_mouth_ok(self):
+        def move_pivot(rig):
+            rig["mouthCenter"] = [0.5, 0.45]
+            rig["headPivot"] = [0.5, 0.55]
+            rig["neckPivot"] = [0.5, 0.58]
+
+        self._rewrite_rig(move_pivot)
+        _, warnings, _ = validate_rig.validate_rig(self.rig_path)
+        self.assertFalse(any("headPivot" in w and "mouthCenter" in w for w in warnings))
 
 
 if __name__ == "__main__":
