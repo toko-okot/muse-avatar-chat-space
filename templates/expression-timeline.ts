@@ -6,7 +6,8 @@
  * 外部依存なし、フレームワーク非依存。
  *
  * 仕様:
- * - 既知の 10 タグだけを表情として抽出する。未知タグ（例: `[foo]`）は
+ * - 基本 10 タグ＋登録した任意タグ（`angry` 等、`extraTags` で渡す）だけを
+ *   表情として抽出する。未登録タグ（例: `[foo]`、未実装の `[angry]`）は
  *   表情にはせず、表示・読み上げテキストからは除去する。
  * - タグ除去後のテキスト（plainText）を画面表示と TTS 読み上げの両方に使う。
  *   全文を 1 回だけ合成し、タグごとに音声を分割しない。
@@ -44,7 +45,7 @@
  * （古いタイマーが次の発話の表情を上書きする事故を防ぐ）。
  */
 
-/** 既知の表情タグ（全 10 種）。順序は仕様の並びに合わせる。 */
+/** 基本の表情タグ（全 10 種）。順序は仕様の並びに合わせる。 */
 export const EXPRESSION_TAGS = [
   "normal",
   "happy",
@@ -60,16 +61,39 @@ export const EXPRESSION_TAGS = [
 
 export type ExpressionTag = (typeof EXPRESSION_TAGS)[number];
 
+/**
+ * 任意表情の候補キー。`angry`（怒り）は任意の 11 番目として推奨し、
+ * `sleepy` / `laugh` 等もキャラに合わせて追加してよい。
+ * 実装したものだけを `extraTags` で登録すること（未登録のタグは
+ * 表情にならず、表示・読み上げから除去だけされる）。
+ */
+export const OPTIONAL_EXPRESSION_TAGS = ["angry", "sleepy", "laugh"] as const;
+export type OptionalExpressionTag = (typeof OPTIONAL_EXPRESSION_TAGS)[number];
+
 const KNOWN_TAGS: ReadonlySet<string> = new Set(EXPRESSION_TAGS);
 
-/** 文字列が既知の表情タグかどうか（大文字小文字は区別しない）。 */
-export function isExpressionTag(value: string): value is ExpressionTag {
-  return KNOWN_TAGS.has(value.toLowerCase());
+/** 文字列が基本（＋登録した任意）の表情タグかどうか（大文字小文字は区別しない）。 */
+export function isExpressionTag(
+  value: string,
+  extraTags: readonly string[] = [],
+): boolean {
+  const name = value.toLowerCase();
+  return (
+    KNOWN_TAGS.has(name) || extraTags.some((tag) => tag.toLowerCase() === name)
+  );
+}
+
+export interface ParseExpressionTagsOptions<Tag extends string = ExpressionTag> {
+  /**
+   * 実装済みの任意表情キー（例: ["angry"]）。ここに登録したタグだけが
+   * 表情として抽出される。
+   */
+  extraTags?: readonly Tag[];
 }
 
 /** パースで見つかった 1 つのタグ。 */
-export interface ParsedExpressionTag {
-  tag: ExpressionTag;
+export interface ParsedExpressionTag<Tag extends string = ExpressionTag> {
+  tag: Tag;
   /** plainText 内での位置（コードポイント単位のインデックス）。 */
   plainIndex: number;
   /**
@@ -79,11 +103,11 @@ export interface ParsedExpressionTag {
   weightedIndex: number;
 }
 
-export interface ParsedExpressionText {
+export interface ParsedExpressionText<Tag extends string = ExpressionTag> {
   /** タグをすべて除去したテキスト。表示と TTS 読み上げに使う。 */
   plainText: string;
-  /** 既知タグのみ、出現順。未知タグは含まれない（除去だけされる）。 */
-  tags: ParsedExpressionTag[];
+  /** 基本＋登録した任意タグのみ、出現順。未登録タグは含まれない（除去だけされる）。 */
+  tags: ParsedExpressionTag<Tag>[];
   /** plainText 全体の句読点重み付き長さ。 */
   totalWeightedLength: number;
 }
@@ -122,10 +146,15 @@ export function weightedTextLength(text: string): number {
 
 /**
  * 表情タグをパースする。
- * 既知 10 タグは出現位置付きで抽出し、未知タグは除去のみ行う。
+ * 基本 10 タグ＋ `extraTags` に登録した任意タグは出現位置付きで抽出し、
+ * 未登録タグは除去のみ行う。
  */
-export function parseExpressionTags(text: string): ParsedExpressionText {
-  const tags: ParsedExpressionTag[] = [];
+export function parseExpressionTags<Tag extends string = ExpressionTag>(
+  text: string,
+  options: ParseExpressionTagsOptions<Tag> = {},
+): ParsedExpressionText<ExpressionTag | Tag> {
+  const extraTags = options.extraTags ?? [];
+  const tags: ParsedExpressionTag<ExpressionTag | Tag>[] = [];
   let plainText = "";
   let plainIndex = 0; // コードポイント単位
   let weightedIndex = 0;
@@ -143,10 +172,14 @@ export function parseExpressionTags(text: string): ParsedExpressionText {
     const index = match.index ?? 0;
     appendPlain(text.slice(lastEnd, index));
     const name = (match[1] ?? "").toLowerCase();
-    if (isExpressionTag(name)) {
-      tags.push({ tag: name, plainIndex, weightedIndex });
+    if (isExpressionTag(name, extraTags)) {
+      tags.push({
+        tag: name as ExpressionTag | Tag,
+        plainIndex,
+        weightedIndex,
+      });
     }
-    // 未知タグはここで捨てる（plainText にも tags にも入れない）。
+    // 未登録タグはここで捨てる（plainText にも tags にも入れない）。
     lastEnd = index + match[0].length;
   }
   appendPlain(text.slice(lastEnd));
@@ -155,13 +188,16 @@ export function parseExpressionTags(text: string): ParsedExpressionText {
 }
 
 /** タグ除去後テキストだけが欲しい場合の近道。 */
-export function stripExpressionTags(text: string): string {
-  return parseExpressionTags(text).plainText;
+export function stripExpressionTags(
+  text: string,
+  options: ParseExpressionTagsOptions<string> = {},
+): string {
+  return parseExpressionTags(text, options).plainText;
 }
 
 /** 音声再生に同期させる 1 回の表情切替。 */
-export interface ExpressionEvent {
-  tag: ExpressionTag;
+export interface ExpressionEvent<Tag extends string = ExpressionTag> {
+  tag: Tag;
   /** 再生開始（source.start）からの発火時刻（秒）。DelayNode 分を含む。 */
   atSeconds: number;
   /** 句読点重み付き擬似時間比率（0〜1）。 */
@@ -188,11 +224,11 @@ export interface ExpressionTimelineOptions {
  * テキストが空（重み 0）の場合は比率 0 として扱う。
  * durationSeconds が不正（NaN / 負数）の場合は 0 として扱う。
  */
-export function buildExpressionTimeline(
-  parsed: ParsedExpressionText,
+export function buildExpressionTimeline<Tag extends string = ExpressionTag>(
+  parsed: ParsedExpressionText<Tag>,
   durationSeconds: number,
   options: ExpressionTimelineOptions = {},
-): ExpressionEvent[] {
+): ExpressionEvent<Tag>[] {
   const offset = options.delayOffsetSeconds ?? 0.11;
   const duration =
     Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 0;
@@ -210,12 +246,17 @@ export function buildExpressionTimeline(
 }
 
 /** テキストから直接タイムラインを作る近道（パース結果も一緒に返す）。 */
-export function buildExpressionTimelineFromText(
+export function buildExpressionTimelineFromText<
+  Tag extends string = ExpressionTag,
+>(
   text: string,
   durationSeconds: number,
-  options: ExpressionTimelineOptions = {},
-): { parsed: ParsedExpressionText; events: ExpressionEvent[] } {
-  const parsed = parseExpressionTags(text);
+  options: ExpressionTimelineOptions & ParseExpressionTagsOptions<Tag> = {},
+): {
+  parsed: ParsedExpressionText<ExpressionTag | Tag>;
+  events: ExpressionEvent<ExpressionTag | Tag>[];
+} {
+  const parsed = parseExpressionTags(text, options);
   return { parsed, events: buildExpressionTimeline(parsed, durationSeconds, options) };
 }
 
@@ -238,9 +279,12 @@ export interface ScheduleExpressionOptions {
  * 戻り値は cancel 関数。新規発話開始時・発話終了時に必ず呼んで、
  * 古いタイマーが表情を上書きしないようにすること。
  */
-export function scheduleExpressionTimeline(
-  events: readonly ExpressionEvent[],
-  onExpression: (tag: ExpressionTag, event: ExpressionEvent | null) => void,
+export function scheduleExpressionTimeline<Tag extends string = ExpressionTag>(
+  events: readonly ExpressionEvent<Tag>[],
+  onExpression: (
+    tag: Tag | "normal",
+    event: ExpressionEvent<Tag> | null,
+  ) => void,
   options: ScheduleExpressionOptions = {},
 ): () => void {
   const startedAt = performance.now();
